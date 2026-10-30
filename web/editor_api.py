@@ -299,12 +299,12 @@ def paradigms_payload(pos: str) -> list[dict[str, Any]]:
 
 
 def health_payload() -> dict[str, Any]:
-    """Ist der Generator lauffähig? (Atome gebaut, Genus-Vokabular vorhanden.)"""
-    missing = [path.name for _, _, _, path in gen.atom_targets()
-               if not path.exists()]
-    return {"ok": not missing, "atoms": len(gen.atom_targets()),
+    """Ist der Generator lauffähig? (Endungstabelle + Akzentregeln gebaut.)"""
+    missing = gen.missing_atoms()
+    accent = gen.ACCENT_PATH.exists()
+    return {"ok": not missing and accent, "atoms": len(gen.atom_targets()),
             "missing": missing,
-            "accent": (gen.ATOM_DIR / "gen-accent.hfst").exists(),
+            "accent": accent,
             "pos": list(POS_CHOICES)}
 
 

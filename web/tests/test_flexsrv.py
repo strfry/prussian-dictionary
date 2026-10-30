@@ -465,11 +465,9 @@ def test_paradigms_reject_a_foreign_pos():
 
 
 def test_health_lists_the_missing_atoms(monkeypatch):
-    monkeypatch.setattr(editor_api.gen, "atom_targets",
-                        lambda: [(("noun", "36", "obl"),
-                                  None, None, Path("/nope/gen-x.hfstol"))])
+    monkeypatch.setattr(editor_api.gen, "missing_atoms", lambda: ["gen-x"])
     health = editor_api.health_payload()
-    assert health["ok"] is False and health["missing"] == ["gen-x.hfstol"]
+    assert health["ok"] is False and health["missing"] == ["gen-x"]
 
 
 # ── HTTP-Transportschicht (echter Socket, CORS inklusive) ────────────────────

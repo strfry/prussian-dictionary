@@ -1,4 +1,4 @@
-"""Zur Engine (``fst``): listenloser Generator + Atom-FSTs.
+"""Zur Engine (``fst``): listenloser Generator + Endungstabelle + Akzentregeln.
 
 Die ``fst``-Quelle wird **nicht** kopiert — der Web-Teil konsumiert sie als
 Abhängigkeit. Reihenfolge der Auflösung:
