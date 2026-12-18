@@ -10,7 +10,7 @@ unverändert in die Seite:
 
 Die Formen einer Tabelle kommen aus ``entry_cells`` — das ist **dieselbe**
 Zellberechnung, mit der der Analyzer gebacken wird
-(``build_analyzer.entry_forms``: ``generate(Stufe 0/1) ⊕ Overrides``, ein Override
+(``build_analyzer.entry_forms``: ``generate(Kennformen) ⊕ Overrides``, ein Override
 ersetzt den Slot). wirdeins zeigt also genau die Formen, die der Analyzer
 erkennt, und denselben Stand wie der Editor — ohne eigenen Build-Schritt.
 """

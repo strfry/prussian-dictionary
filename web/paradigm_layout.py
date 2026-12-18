@@ -46,27 +46,6 @@ _GROUPS: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 _GROUP_OF = {head: name for heads, name in _GROUPS for head in heads}
 
-# Stufe-1 roles → display name. A role is one atom FST (one stem); the names
-# say which stem the user is correcting.
-_ROLE_LABEL = {
-    "obl": "Oblique/nominal stem",
-    "pos": "Positive stem",
-    "adv": "Adverb stem",
-    "cmp": "Comparative stem",
-    "sup": "Superlative stem",
-    "pres": "Present stem",
-    "pret": "Past stem",
-    "nonfin": "Infinitive/non-finite stem",
-    "partPresAct": "Present participle stem",
-    "partPerfAct": "Past active participle stem",
-    "partPerfPass": "Past passive participle stem",
-}
-
-
-def role_label(role: str) -> str:
-    return _ROLE_LABEL.get(role, role)
-
-
 def slot_label(slot: str) -> str:
     """``comp.msc.sg.nom`` → ``Comparative Masc. Nom. Sg.`` (unknown → key).
 
@@ -109,18 +88,16 @@ def slot_group(slot: str) -> str:
     return _GROUP_OF.get(slot.split(".")[0], "Inflection")
 
 
-def slot_meta(pos: str, paradigm: str, lemma: str = "") -> list[dict[str, str]]:
-    """Slot-Vokabular des Paradigmas in Rollenreihenfolge, je Slot seine IDs."""
+def slot_meta(pos: str, paradigm: str) -> list[dict[str, str]]:
+    """The paradigm's slots in canonical order, each with the key of the principal
+    form it is derived from (``from``; ``lemma`` for the principal forms)."""
     try:
-        par = gen.paradigm_spec(pos, paradigm, lemma)
+        sources = gen.slot_sources(pos, paradigm)
     except KeyError:
         return []
-    meta: dict[str, dict[str, str]] = {}
-    for role, spec in par.roles.items():
-        for slot in spec.slots:
-            meta.setdefault(slot, {"slot": slot, "label": slot_label(slot),
-                                   "group": slot_group(slot), "role": role})
-    return list(meta.values())
+    return [{"slot": slot, "label": slot_label(slot), "group": slot_group(slot),
+             "from": sources[slot]}
+            for slot in gen.SLOTS[gen.family(pos)] if slot in sources]
 
 
 # ── Tabellenlayout (wie wirdeins.twanksta.org) ───────────────────────────────
@@ -144,7 +121,7 @@ _PARTICIPLES = (("part.prs.act", "Present participle active"),
 def _blank_cell(slot: str) -> dict[str, Any]:
     """Zelle ohne Regelform: im Raster sichtbar und overridbar (Lücke)."""
     return {"slot": slot, "label": slot_label(slot), "group": slot_group(slot),
-            "role": None, "form": None, "ruleForms": [], "source": "none"}
+            "from": None, "form": None, "ruleForms": [], "source": "none"}
 
 
 def _declension_table(title: str, prefix: str, gendered: bool,

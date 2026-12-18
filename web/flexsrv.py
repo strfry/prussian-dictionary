@@ -19,7 +19,7 @@ Starten::
     uv run python web/flexsrv.py                       # nur Editor-API
     uv run python web/flexsrv.py --host 0.0.0.0 --port 9000 --db …
 
-Voraussetzung: ``make atoms`` im fst-Repo (``/health`` sagt, was fehlt).
+Voraussetzung: ``gen/paradigms.json`` im fst-Repo (``/health`` sagt, was fehlt).
 """
 
 from __future__ import annotations
@@ -85,9 +85,7 @@ def main(argv: list[str] | None = None) -> int:
 
     health = editor_api.health_payload()
     if not health["ok"]:
-        log.warning("%d of %d atoms missing — run `make atoms` in fst "
-                    "(the generator then raises FileNotFoundError)",
-                    len(health["missing"]), health["atoms"])
+        log.warning("generator unusable: %s", health["error"])
 
     live = None
     if args.db:
@@ -95,9 +93,8 @@ def main(argv: list[str] | None = None) -> int:
         log.info("%d entries from %s (history %d), watching for edits",
                  len(live.current), args.db, live.current.cursor)
 
-    log.info("http://%s:%d  (atoms %d/%d%s)", args.host, args.port,
-             health["atoms"] - len(health["missing"]), health["atoms"],
-             ", wirdeins on /" if live else ", editor API only")
+    log.info("http://%s:%d  (%d paradigms%s)", args.host, args.port,
+             health["paradigms"], ", wirdeins on /" if live else ", editor API only")
     serve(args.host, args.port, create_app(live, args.static)).serve_forever()
     return 0
 

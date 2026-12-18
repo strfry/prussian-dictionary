@@ -1,20 +1,17 @@
-"""Tests für die Editor-API (web/editor_api.py, ausgeliefert über web/flexsrv.py).
+"""Tests for the editor API (web/editor_api.py, served by web/flexsrv.py).
 
-Geprüft wird die Kante, die der Lexonomy-Editor sieht: die Response-Form
-``{slots:[{slot, form, source}]}`` samt ``source = override > rule``. Die
-erwarteten Oberflächen sind dieselben handabgelesenen wie in
-``tests/test_generator.py`` (Stamm + Endung aus ``gen/*.lexc`` + Akzentregel) —
-kein twanksta, kein NVH, kein Server nötig: der Endpoint-Kern
-``generate_payload`` ist der ganze Testgegenstand, der HTTP-Handler nur ein
-Transportskelett über ihm.
-
-Atome baut die Session-Fixture bei Bedarf selbst (wie test_generator.py).
+Under test is the edge the Lexonomy editor sees: the response shape
+``{principal:[…], slots:[{slot, form, source}], tables:[…]}`` with
+``source = override > rule``, and principal forms as plain overrides that feed
+their group. Expected surfaces are generator output for real lexemes (as in
+fst ``tests/test_generator.py``) — no twanksta, no NVH, no server needed: the
+endpoint core ``generate_payload`` is the whole subject, the HTTP handler only
+a transport skeleton around it. The generator needs only ``gen/paradigms.json``.
 """
 
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 import threading
 import urllib.error
@@ -29,32 +26,6 @@ sys.path.insert(0, str(WEB))
 import editor_api
 import engine
 import flexsrv
-
-FST_ROOT = engine.FST_ROOT
-
-WANTED = [
-    ("noun", "36", "obl"), ("noun", "53", "obl"),
-    ("adj", "27", "pos"), ("adj", "27", "adv"),
-    ("adj", "27", "cmp"), ("adj", "27", "sup"),
-    ("verb", "132", "pres"), ("verb", "132", "nonfin"),
-    ("verb", "85", "pres"), ("verb", "85", "nonfin"),
-    ("verb", "85", "partPresAct"), ("verb", "85", "partPerfAct"),
-    ("verb", "85", "partPerfPass"),
-]
-
-
-@pytest.fixture(scope="session")
-def atoms():
-    pytest.importorskip("hfst", reason="hfst-Paket fehlt (Atome brauchen es)")
-    if not (FST_ROOT / "build/gen-accent.hfst").exists():
-        pytest.skip("build/gen-accent.hfst fehlt — make gen-accent.hfst")
-    for pos, paradigm, role in WANTED:
-        done = subprocess.run(
-            [sys.executable, str(FST_ROOT / "gen/atom_fst.py"), pos, paradigm, role],
-            capture_output=True, text=True, cwd=FST_ROOT, check=False)
-        if done.returncode:
-            pytest.fail(f"Atom {pos}/{paradigm}/{role} nicht baubar:\n"
-                        f"{(done.stderr or done.stdout)[-2000:]}")
 
 
 def forms_by_slot(response) -> dict[str, str | None]:
@@ -87,7 +58,7 @@ def test_slot_label_falls_back_to_the_key():
 
 # ── /generate: die Response, die der Editor rendert ──────────────────────────
 
-def test_noun_matches_the_generator(atoms):
+def test_noun_matches_the_generator():
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun-masc", "paradigm": "36"})
     assert forms_by_slot(res) == {
@@ -96,54 +67,49 @@ def test_noun_matches_the_generator(atoms):
         "pl.acc": "Dēiwans"}
 
 
-def test_pos_carries_the_gender_and_is_split(atoms):
+def test_pos_carries_the_gender_and_is_split():
     res = editor_api.generate_payload(
         {"headword": "dumslē", "pos": "noun-neut", "paradigm": "53"})
     assert (res["pos"], res["gender"]) == ("noun", "neut")
-    assert res["family"] == "istem" and res["resolved"] == "53"
-    assert res["stems"] == {"obl": "dumsl"}
+    assert res["family"] == "noun"
+    assert [(p["key"], p["form"]) for p in res["principal"]] == [
+        ("obl", "dumslis"), ("pl", "dumslīmans")]
 
 
-def test_explicit_gender_wins_over_the_pos(atoms):
+def test_explicit_gender_wins_over_the_pos():
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun", "gender": "masc", "paradigm": "36"})
     assert res["gender"] == "masc"
 
 
-def test_adjective_keeps_all_degrees(atoms):
+def test_adjective_keeps_all_degrees():
     res = editor_api.generate_payload(
         {"headword": "wilnis", "pos": "adj", "paradigm": "27"})
     got = forms_by_slot(res)
     assert got["msc.sg.nom"] == "wilnis"
-    assert got["fem.pl.dat"] == "wilnimans"
+    assert got["fem.pl.dat"] == "wilnjamans"
     assert got["adv"] == "wilnjai"
     assert got["comp.msc.sg.nom"] == "wilnjaisis"
     assert got["superl.msc.sg.nom"] == "ukawilnjaisis"
 
 
-def test_verb_table_and_participles(atoms):
+def test_verb_table_and_participles():
     res = editor_api.generate_payload(
-        {"headword": "appautwei", "pos": "verb", "paradigm": "85"})
+        {"headword": "treptun", "pos": "verb", "paradigm": "85"})
     got = forms_by_slot(res)
-    assert got["prs.sp3"] == "appaua"                             # Präsens
-    assert got["prt.pl1"] == "appauimai"                          # Präteritum
-    assert got["subj.sp3"] == "appaulai"                          # Konjunktiv
-    assert got["opt"] == "appausei"                               # Optativ
-    assert got["imprt.pl2"] == "appauaiti"                        # Imperativ
-    assert got["part.prs.act.msc.sg.nom"] == "appawints"
-    assert got["part.prf.act.msc.sg.nom"] == "appawuns"
-    assert got["part.prf.pss.msc.sg.nom"] == "appauts"
+    assert got["prs.sp3"] == "treppa"                             # present
+    assert got["prt.pl1"] == "treppimai"                          # past
+    assert got["subj.sp3"] == "treplai"                           # subjunctive
+    assert got["opt"] == "trepsei"                                # optative
+    assert got["imprt.pl2"] == "treppaiti"                        # imperative
+    assert got["part.prs.act.msc.sg.nom"] == "trepānts"
+    assert got["part.prf.act.msc.sg.nom"] == "treppuns"
+    assert got["part.prf.pss.msc.sg.nom"] == "trepts"
 
 
-def test_verb_variant_87_is_resolved_from_the_lemma(atoms):
-    res = editor_api.generate_payload(
-        {"headword": "kandtwei", "pos": "verb", "paradigm": "87"})
-    assert res["paradigm"] == "87" and res["resolved"] == "87a"
-
-
-def test_reflexive_headword_generates_like_the_bare_verb(atoms):
-    # „laikātun si“: Partikel ist kein Stammteil — ohne gelieferte Stämme dieselben
-    # Regelformen wie „laikātun“; „si“ kommt nur als Anzeige-Feld mit.
+def test_reflexive_headword_generates_like_the_bare_verb():
+    # "laikātun si": the particle is not part of the form — the same rule forms as
+    # "laikātun"; "si" comes along only as a display field.
     refl = editor_api.generate_payload(
         {"headword": "laikātun si", "pos": "verb", "paradigm": "142"})
     plain = editor_api.generate_payload(
@@ -153,85 +119,74 @@ def test_reflexive_headword_generates_like_the_bare_verb(atoms):
     assert (refl["particle"], plain["particle"]) == ("si", None)
     fixed = editor_api.generate_payload(
         {"headword": "laikātun si", "pos": "verb", "paradigm": "142",
-         "stems": {"pres": "lāik"}})
-    assert forms_by_slot(fixed)["prs.sp3"] == "lāika"
+         "overrides": {"prs.sp3": "lāika"}})
+    assert forms_by_slot(fixed)["prs.pl1"] == "lāikimai"
 
 
-def test_bad_stem_names_its_source(atoms):
-    with pytest.raises(editor_api.ApiError, match="a delivered stem"):
+def test_stems_are_retired():
+    with pytest.raises(editor_api.ApiError, match="retired"):
         editor_api.generate_payload(
-            {"headword": "laikātun", "pos": "verb", "paradigm": "142",
-             "stems": {"pres": "lāik1"}})
+            {"headword": "Patals", "pos": "noun-masc", "paradigm": "32",
+             "stems": {"obl": "Patall"}})
 
 
-def test_delivered_stem_overrides_the_rule(atoms):
+def test_listed_principal_form_feeds_its_group():
     res = editor_api.generate_payload(
         {"headword": "Patals", "pos": "noun-masc", "paradigm": "32",
-         "stems": {"obl": "Patall"}})
-    assert forms_by_slot(res)["sg.gen"] == "Patallas"
+         "overrides": {"sg.gen": "Patallas"}})
+    cells = {c["slot"]: c for c in res["slots"]}
+    assert (cells["sg.gen"]["form"], cells["sg.gen"]["source"]) == ("Patallas", "override")
+    assert (cells["sg.dat"]["form"], cells["sg.dat"]["source"]) == ("Patallu", "rule")
+    assert cells["sg.dat"]["from"] == "obl"
 
 
-def test_role_metadata_reports_default_and_delivered_stem(atoms):
+def test_principal_metadata_reports_rule_and_listed_form():
     plain = editor_api.generate_payload(
         {"headword": "Patals", "pos": "noun-masc", "paradigm": "32"})
-    obl = next(r for r in plain["roles"] if r["role"] == "obl")
-    assert obl["label"] == "Oblique/nominal stem"
-    assert (obl["stem"], obl["default"], obl["source"]) == ("Patal", "Patal", "rule")
-    assert plain["delivered"] == {}
+    obl = next(p for p in plain["principal"] if p["key"] == "obl")
+    assert (obl["slot"], obl["label"]) == ("sg.gen", "Genitive singular")
+    assert (obl["form"], obl["rule"], obl["source"]) == ("Patalas", "Patalas", "rule")
 
     fixed = editor_api.generate_payload(
         {"headword": "Patals", "pos": "noun-masc", "paradigm": "32",
-         "stems": {"obl": "Patall"}})
-    obl = next(r for r in fixed["roles"] if r["role"] == "obl")
-    assert (obl["stem"], obl["default"], obl["source"]) == (
-        "Patall", "Patal", "stem")
-    assert fixed["delivered"] == {"obl": "Patall"}
+         "overrides": {"sg.gen": "Patallas"}})
+    obl = next(p for p in fixed["principal"] if p["key"] == "obl")
+    assert (obl["form"], obl["rule"], obl["source"]) == ("Patallas", "Patalas", "override")
 
 
-def test_verb_roles_cover_every_atom_with_a_label(atoms):
+def test_verb_principal_forms_come_from_the_generator_declaration():
     res = editor_api.generate_payload(
-        {"headword": "appautwei", "pos": "verb", "paradigm": "85"})
-    roles = {r["role"]: r for r in res["roles"]}
-    assert set(roles) == {"pres", "nonfin", "partPresAct", "partPerfAct", "partPerfPass"}
-    assert all(r["label"] and r["label"] != r["role"] for r in roles.values())
+        {"headword": "treptun", "pos": "verb", "paradigm": "85"})
+    declared = {p.key: p for p in editor_api.gen.principal("verb")}
+    assert [p["key"] for p in res["principal"]] == list(declared)
+    assert all(p["label"] == declared[p["key"]].label and p["form"]
+               for p in res["principal"])
 
 
-def test_delivered_thematic_vowel_regenerates_the_paradigm(atoms):
+def test_dependent_override_equal_to_the_rule_is_redundant():
+    """ruleForms already follow a listed principal form, so the editor can flag an
+    override equal to them as removable."""
     res = editor_api.generate_payload(
-        {"headword": "rusītwei", "pos": "verb", "paradigm": "134",
-         "stems": {"pres": "rusē"}})
-    assert forms_by_slot(res)["prs.sp3"] == "rusēi"
-    assert res["roles"][0]["source"] == "stem"
+        {"headword": "Patals", "pos": "noun-masc", "paradigm": "32",
+         "overrides": {"sg.gen": "Patallas", "sg.dat": "Patallu"}})
+    cell = next(c for c in res["slots"] if c["slot"] == "sg.dat")
+    assert cell["ruleForms"] == ["Patallu"] and cell["form"] == "Patallu"
 
 
-def test_unknown_role_stem_is_rejected(atoms):
-    with pytest.raises(editor_api.ApiError, match="unknown role"):
-        editor_api.generate_payload(
-            {"headword": "Patals", "pos": "noun-masc", "paradigm": "32",
-             "stems": {"quatsch": "X"}})
-
-
-def test_stem_outside_the_alphabet_is_a_client_error(atoms):
-    with pytest.raises(editor_api.ApiError, match="allowed alphabet"):
-        editor_api.generate_payload(
-            {"headword": "Patals", "pos": "noun-masc", "paradigm": "32",
-             "stems": {"obl": "Pa tall"}})
-
-
-def test_slots_come_back_in_role_order_with_groups(atoms):
+def test_slots_come_back_in_canonical_order_with_groups():
     res = editor_api.generate_payload(
-        {"headword": "appautwei", "pos": "verb", "paradigm": "85"})
+        {"headword": "treptun", "pos": "verb", "paradigm": "85"})
     slots = [cell["slot"] for cell in res["slots"]]
     assert slots[0].startswith("prs.") and slots[-1].startswith("part.")
-    assert len(set(slots)) == len(slots)          # disjunkte Rollen-Slots
+    assert len(set(slots)) == len(slots)
     assert {c["group"] for c in res["slots"]} >= {
         "Present", "Subjunctive", "Participle"}
-    assert all(c["role"] for c in res["slots"])    # jede Zelle kennt ihre Rolle
+    assert all(c["from"] for c in res["slots"])    # every cell knows its source
 
 
 # ── Tabellenlayout (wie wirdeins.twanksta.org) ───────────────────────────────
 
-def test_noun_table_is_one_case_by_number_matrix(atoms):
+def test_noun_table_is_one_case_by_number_matrix():
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun-masc", "paradigm": "36"})
     tables = res["tables"]
@@ -245,7 +200,7 @@ def test_noun_table_is_one_case_by_number_matrix(atoms):
     assert block["cells"][3][1]["slot"] == "pl.acc"
 
 
-def test_adjective_has_three_gender_blocks_plus_degrees_and_adverb(atoms):
+def test_adjective_has_three_gender_blocks_plus_degrees_and_adverb():
     res = editor_api.generate_payload(
         {"headword": "wilnis", "pos": "adj", "paradigm": "27"})
     tables = res["tables"]
@@ -270,9 +225,9 @@ def test_adjective_has_three_gender_blocks_plus_degrees_and_adverb(atoms):
         "wilnjai", "wilnjais", "ukawilnjais"]
 
 
-def test_verb_lays_out_moods_and_participles(atoms):
+def test_verb_lays_out_moods_and_participles():
     res = editor_api.generate_payload(
-        {"headword": "appautwei", "pos": "verb", "paradigm": "85"})
+        {"headword": "treptun", "pos": "verb", "paradigm": "85"})
     titles = [t["title"] for t in res["tables"]]
     assert titles[:4] == ["Indicative", "Subjunctive", "Optative", "Imperative"]
     assert titles[4:] == ["Present participle active", "Past participle active",
@@ -286,7 +241,7 @@ def test_verb_lays_out_moods_and_participles(atoms):
     assert part[0]["cells"][0][0]["slot"] == "part.prs.act.msc.sg.nom"
 
 
-def test_override_shows_up_in_the_table_cell(atoms):
+def test_override_shows_up_in_the_table_cell():
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun-masc", "paradigm": "36",
          "overrides": {"sg.dat": "deiwu"}})
@@ -296,17 +251,15 @@ def test_override_shows_up_in_the_table_cell(atoms):
         "deiwu", "override", ["Dēiwu"])
 
 
-def test_empty_cell_stays_in_the_table(atoms, monkeypatch):
-    """Eine Lücke der Grammatik ist eine editierbare Zelle, keine fehlende.
+def test_empty_cell_stays_in_the_table(monkeypatch):
+    """A gap of the grammar is an editable cell, not a missing one.
 
-    Die gebauten Atome füllen jedes Slot ihres Paradigmas — Lücken wären eine
-    Aussage über die Grammatik, nicht über den Dienst. Die Lücke wird deshalb
-    hier erzwungen (der Dienst muss sie nur durchreichen).
+    The gap is forced here (the service only has to pass it through).
     """
     real = editor_api.gen.generate
 
-    def holed(pos, paradigm, **kwargs):
-        out = dict(real(pos, paradigm, **kwargs))
+    def holed(*args, **kwargs):
+        out = dict(real(*args, **kwargs))
         out["pl.acc"] = ()
         return out
 
@@ -320,7 +273,7 @@ def test_empty_cell_stays_in_the_table(atoms, monkeypatch):
 
 # ── Overrides: die Editor-Rückrichtung ───────────────────────────────────────
 
-def test_override_wins_over_the_rule(atoms):
+def test_override_wins_over_the_rule():
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun-masc", "paradigm": "36",
          "overrides": {"sg.dat": "deiwu"}})
@@ -329,27 +282,27 @@ def test_override_wins_over_the_rule(atoms):
     assert cell["ruleForms"] == ["Dēiwu"]         # die Regel bleibt sichtbar
 
 
-def test_override_fills_an_empty_cell(atoms):
+def test_override_fills_an_empty_cell():
     res = editor_api.generate_payload(
-        {"headword": "appautwei", "pos": "verb", "paradigm": "85",
-         "overrides": {"part.prs.act.fem.sg.acc": "appawintījau"}})
+        {"headword": "treptun", "pos": "verb", "paradigm": "85",
+         "overrides": {"part.prs.act.fem.sg.acc": "trepantījau"}})
     cell = next(c for c in res["slots"]
                 if c["slot"] == "part.prs.act.fem.sg.acc")
     assert cell["source"] == "override"
-    assert cell["form"] == "appawintījau"
+    assert cell["form"] == "trepantījau"
 
 
-def test_override_outside_the_vocabulary_is_kept(atoms):
+def test_override_outside_the_vocabulary_is_kept():
     """Ein Override mit erfundenem Slot darf dem Editor nicht verlorengehen."""
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun-masc", "paradigm": "36",
          "overrides": {"sg.datx": "X"}})
     cell = next(c for c in res["slots"] if c["slot"] == "sg.datx")
     assert cell["source"] == "override" and cell["form"] == "X"
-    assert cell["role"] is None
+    assert cell["from"] is None
 
 
-def test_empty_override_values_are_dropped(atoms):
+def test_empty_override_values_are_dropped():
     res = editor_api.generate_payload(
         {"headword": "Dēiws", "pos": "noun-masc", "paradigm": "36",
          "overrides": {"sg.dat": "  ", "sg.gen": "dēiwas"}})
@@ -374,7 +327,7 @@ def test_invariable_entry_is_a_note_not_an_error(pos, tag):
     assert [c["source"] for c in res["slots"]] == ["override"]
 
 
-def test_pronoun_with_paradigm_inflects_like_an_adjective(atoms):
+def test_pronoun_with_paradigm_inflects_like_an_adjective():
     res = editor_api.generate_payload(
         {"headword": "eraīns", "pos": "pron", "paradigm": "21"})
     assert res["pos"] == "pron" and res["tables"]
@@ -383,7 +336,7 @@ def test_pronoun_with_paradigm_inflects_like_an_adjective(atoms):
 
 def test_paradigms_of_a_numeral_are_the_adjective_ones():
     keys = {p["paradigm"] for p in editor_api.paradigms_payload("num")}
-    assert keys == {k[1] for k in editor_api.gen.PARADIGMS if k[0] == "adj"}
+    assert keys == set(editor_api.gen.paradigms("adj"))
 
 
 def test_paradigms_reject_an_invariable_pos():
@@ -396,7 +349,7 @@ def test_paradigms_reject_an_invariable_pos():
 def test_unknown_paradigm_is_a_note_not_an_error():
     res = editor_api.generate_payload(
         {"headword": "quatsch", "pos": "noun", "paradigm": "99"})
-    assert res["slots"] == [] and res["resolved"] is None
+    assert res["slots"] == [] and res["family"] is None
     assert "99" in res["note"]
 
 
@@ -443,7 +396,7 @@ def test_unknown_paradigm_without_overrides_offers_the_full_grid(pos, slot):
     ({"headword": "dumslē", "pos": "noun", "paradigm": "53",
       "overrides": []}, "overrides"),
     ({"headword": "dumslē", "pos": "noun", "paradigm": "53",
-      "stems": {"quatsch": "x"}}, "unknown role"),
+      "stems": {"obl": "x"}}, "retired"),
 ])
 def test_bad_request_raises_api_error(request_, needle):
     with pytest.raises(editor_api.ApiError, match=needle):
@@ -455,8 +408,10 @@ def test_bad_request_raises_api_error(request_, needle):
 def test_paradigms_list_matches_the_generator():
     listed = editor_api.paradigms_payload("noun")
     keys = {(p["pos"], p["paradigm"]) for p in listed}
-    assert keys == {k for k in editor_api.gen.PARADIGMS if k[0] == "noun"}
-    assert all(p["atoms"] and p["family"] for p in listed)
+    assert keys == {("noun", p) for p in editor_api.gen.paradigms("noun")}
+    assert all(p["slots"] and p["family"] == "noun" for p in listed)
+    assert all(s["from"] for p in listed for s in p["slots"])
+    assert any(p["principal"] for p in listed)
 
 
 def test_paradigms_reject_a_foreign_pos():
@@ -464,10 +419,12 @@ def test_paradigms_reject_a_foreign_pos():
         editor_api.paradigms_payload("conj")
 
 
-def test_health_lists_the_missing_atoms(monkeypatch):
-    monkeypatch.setattr(editor_api.gen, "missing_atoms", lambda: ["gen-x"])
+def test_health_reports_an_unusable_table(monkeypatch):
+    def broken(pos):
+        raise FileNotFoundError("gen/paradigms.json is missing")
+    monkeypatch.setattr(editor_api.gen, "paradigms", broken)
     health = editor_api.health_payload()
-    assert health["ok"] is False and health["missing"] == ["gen-x"]
+    assert health["ok"] is False and "paradigms.json" in health["error"]
 
 
 # ── HTTP-Transportschicht (echter Socket, CORS inklusive) ────────────────────
@@ -490,7 +447,7 @@ def _get(url: str) -> dict:
 
 def test_health_over_http(server):
     health = _get(f"{server}/health")
-    assert set(health) >= {"ok", "atoms", "missing"}
+    assert set(health) >= {"ok", "paradigms", "error"}
 
 
 def test_paradigms_over_http(server):
@@ -499,9 +456,9 @@ def test_paradigms_over_http(server):
 
 
 def test_slots_over_http(server):
-    payload = _get(f"{server}/slots?pos=noun&paradigm=36&lemma=D%C4%93iws")
-    assert payload["resolved"] == "36"
+    payload = _get(f"{server}/slots?pos=noun&paradigm=36")
     assert payload["slots"][0]["label"] == "Nom. Sg."
+    assert payload["slots"][0]["from"] == "lemma"
 
 
 def test_generate_over_http(server):

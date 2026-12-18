@@ -58,16 +58,16 @@
 .pfx-cellval:hover, .pfx-cellval:focus { outline: none; border-bottom-color: #3f7cac; }
 
 /* ── Stufe-1 stems ─────────────────────────────────────────────────────── */
-.pfx-stemhead {
+.pfx-phead {
    font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
    color: #667; margin: 2px 0 6px;
 }
-.pfx-stems { margin-bottom: 16px; }
-.pfx-stemrow { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
-.pfx-stemrole { min-width: 210px; color: #556; font-size: 12px; }
-.pfx-stembox { display: inline-flex; align-items: center; gap: 6px; }
-.pfx-stemval { font-weight: 600; min-width: 60px; }
-.pfx-steminp { width: 150px; }
+.pfx-principal { margin-bottom: 16px; }
+.pfx-prow { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+.pfx-plabel { min-width: 210px; color: #556; font-size: 12px; }
+.pfx-pbox { display: inline-flex; align-items: center; gap: 6px; }
+.pfx-pval { font-weight: 600; min-width: 60px; }
+.pfx-pinp { width: 150px; }
 
 .pfx-form { font-weight: 600; }
 .pfx-rule { color: #333; }

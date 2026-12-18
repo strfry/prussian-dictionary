@@ -22,8 +22,7 @@
  *     gender: masc                         # separate node (nouns)
  *     paradigm: 56                         # TOP-LEVEL (not under legacy)
  *     label: MK                            # 0..n source labels
- *     stemOverrides: obl=Patall …          # Stufe 1 (role=stem …), lean NVH
- *     inflectedForm: <surface form>        # 0..n Stufe 2 override, lean NVH
+ *     inflectedForm: <surface form>        # 0..n principal form or override, lean NVH
  *       tag: sg.dat                        # slot key
  *     sense:
  *       en|de|lt|lv|pl|ru: <translation>   # 0..n each (multi-valued)
@@ -34,9 +33,11 @@
  *     pronunciation: / relation:           # some entries (preserved verbatim)
  *
  * Older entries with fused `pos: noun-masc` and `legacy.paradigm` are read too;
- * writes go back to wherever the entry keeps the value. Stufe 2 overrides are
- * stored exactly as gen/compress_forms.py writes them: a top-level
+ * writes go back to wherever the entry keeps the value. Principal forms and
+ * overrides are stored exactly as gen/compress_forms.py writes them: a top-level
  * `inflectedForm` node with a `tag` child (NOT an `override` under the sense).
+ * A retired `stemOverrides` node is kept untouched but no longer read; the
+ * editor shows a warning so its content can be re-entered as principal forms.
  *
  * Design defaults (see README): single sense; pos/gender read top-level (fall
  * back to fused); paradigm read/written top-level (fall back to legacy);
@@ -49,17 +50,18 @@
  *
  *   uv run python web/flexsrv.py                 # 127.0.0.1:8080
  *
- * The service wraps the real, data-free generator (`gen/generator.py`, atom
- * FSTs in build/) — the inflection cells are generated, not a mock rule. The
- * endpoint contract (see web/editor_api.py and web/README.md):
+ * The service wraps the real generator (`gen/generator.py` + the paradigm
+ * table gen/paradigms.json) — the inflection cells are generated, not a mock
+ * rule. The endpoint contract (see web/editor_api.py and web/README.md):
  *
- *   POST /generate {headword, pos, gender, paradigm, stems, overrides}
- *     → {family, resolved, stems, delivered, roles, note,
+ *   POST /generate {headword, pos, gender, paradigm, overrides}
+ *     → {family, principal, note,
  *        tables: [{title, blocks:[{columns, rows, cells}]}],
- *        slots: [{slot, label, group, role, form, ruleForms, source}]}
+ *        slots: [{slot, label, group, from, form, ruleForms, source}]}
  *
- *   roles carries every generator role with its rule `default` stem, so the
- *   Stufe-1 boxes can show and change the derived stems (source stem|rule).
+ *   principal lists the paradigm's principal forms ({key, slot, label, governs,
+ *   form, rule, source}); a principal form is an override of its slot, and the
+ *   generator derives the cells it governs from it. `from` names a cell's source.
  *   source ∈ {"rule", "override", "none"}; "none" = the grammar has no form
  *   for this cell (source: override — the override input still applies).
  *   OVERRIDE WINS: a cell's `form` is the NVH `override` when one exists,
@@ -197,33 +199,14 @@
       return sense;
    }
 
-   // Stufe 1: delivered stems, one scalar node `stemOverrides: role=stem …`
-   // at entry level (same shape as the lean NVH in gen/compress_forms.py).
-   function stemOverrides(entry) {
-      const map = {};
+   // Retired: `stemOverrides: role=stem …` (the old stem model). The generator
+   // ignores it; the editor keeps the node and only warns.
+   function retiredStems(entry) {
       const node = childByName(entry, "stemOverrides");
-      if (node && node.value) {
-         node.value.trim().split(/\s+/).forEach(tok => {
-            const i = tok.indexOf("=");
-            if (i > 0) map[tok.slice(0, i)] = tok.slice(i + 1);
-         });
-      }
-      return map;
-   }
-   function setStemOverride(entry, role, stem) {
-      const map = stemOverrides(entry);
-      if (stem === "" || stem == null) delete map[role];
-      else map[role] = stem;
-      const node = childByName(entry, "stemOverrides");
-      const roles = Object.keys(map);
-      if (!roles.length) { if (node) removeNode(entry, node); return; }
-      const value = roles.map(r => r + "=" + map[r]).join(" ");
-      if (node) node.value = value;
-      else (entry.children = entry.children || []).push(
-         mkNode("stemOverrides", value, entry.path));
+      return node && node.value ? node.value.trim() : "";
    }
 
-   // Stufe 2: overrides are top-level `inflectedForm` nodes keyed by their
+   // Principal forms and overrides are top-level `inflectedForm` nodes keyed by their
    // `tag` child (the lean-NVH shape of gen/compress_forms.py) — NOT a node
    // under the sense. `tag` is the slot key, e.g. sg.dat / prt.sp3.
    function overridesMap(entry) {
@@ -254,9 +237,9 @@
 
    // --------------------------- flexion server ---------------------------
    //
-   // The service decides labels, grouping, slot order and which paradigm it
-   // resolved (verb 87 → 87a/87b), so the editor renders `slots` as given and
-   // keeps only its own override round-trip. No rule knowledge in this file.
+   // The service decides labels, grouping, slot order and the principal forms,
+   // so the editor renders `slots` as given and keeps only its own override
+   // round-trip. No rule knowledge in this file.
 
    // Local dev: the scratch service runs at 127.0.0.1:8080. Anywhere else the
    // service is exposed under the same origin at /flexsrv (Uberspace web
@@ -393,7 +376,7 @@
    // A cell the grammar leaves empty ("none") is editable too.
 
    // Reflexiva („laikātun si“): /generate liefert particle "si". Es steht nur in
-   // der Anzeige (wie wirdeins.display_cells) — Formen, Stämme und Overrides
+   // der Anzeige (wie wirdeins.display_cells) — Formen und Overrides
    // bleiben im NVH nackt; eine mitgetippte Partikel wird vor dem Speichern entfernt.
    function shown(form){ return form && S.particle ? form + " " + S.particle : form; }
    function bare(value){
@@ -421,7 +404,7 @@
       const cls = source === "override" ? "pfx-b-over" : source === "rule" ? "pfx-b-rule" : "pfx-b-gap";
       return el("span", {class: "pfx-badge " + cls, text: text});
    }
-   // Stufe-2-Schreibpfad: leerer Wert oder gleich der Regelform ⇒ kein Override.
+   // Schreibpfad: leerer Wert oder gleich der Regelform ⇒ kein Override.
    function commitOverride(cell, value, container){
       value = bare(value);
       const dflt = (cell.ruleForms && cell.ruleForms[0]) || "";
@@ -515,41 +498,40 @@
       return table;
    }
 
-   // Stufe 1: delivered stems. One editable box per role, the rule default as
-   // placeholder; typing a corrected stem regenerates the whole paradigm.
-   function stemBadge(source){
-      return source === "stem"
-         ? el("span", {class:"pfx-badge pfx-b-over", text:"stem"})
-         : el("span", {class:"pfx-badge pfx-b-rule", text:"rule"});
-   }
-   function renderStems(res, container){
-      const roles = res.roles || [];
-      if (!roles.length) return null;
-      const box = el("div", {class:"pfx-stems"});
-      roles.forEach(role => {
-         const row = el("div", {class:"pfx-stemrow"});
-         row.appendChild(el("span", {class:"pfx-stemrole", text: role.label || role.role}));
-         const slot = el("span", {class:"pfx-stembox"});
+   // Principal forms: one editable box each, the form derived from the lemma as
+   // placeholder. A corrected principal form is an override of its slot, and the
+   // generator derives the cells it governs from it, so the table follows.
+   function renderPrincipal(res, container){
+      const forms = res.principal || [];
+      if (!forms.length) return null;
+      const box = el("div", {class:"pfx-principal"});
+      forms.forEach(p => {
+         const row = el("div", {class:"pfx-prow"});
+         const name = el("span", {class:"pfx-plabel", text: p.label});
+         name.title = p.slot + " — governs " + p.governs;
+         row.appendChild(name);
+         const slot = el("span", {class:"pfx-pbox"});
          row.appendChild(slot);
          box.appendChild(row);
 
          function edit(){
             if (S.readOnly) return;
             slot.innerHTML = "";
-            const input = el("input", {type:"text", class:"pfx-ov pfx-steminp",
-               value: role.source === "stem" ? role.stem : ""});
-            input.placeholder = role.default || "stem";
-            input.title = role.role + " — Enter=apply, empty=rule, Esc=cancel";
+            const input = el("input", {type:"text", class:"pfx-ov pfx-pinp",
+               value: p.source === "override" ? p.form : ""});
+            input.placeholder = p.rule || "form";
+            input.title = p.slot + " — Enter=apply, empty=rule, Esc=cancel";
             slot.appendChild(input);
+            if (S.particle) slot.appendChild(particleTag());
             input.focus(); input.select();
             let settled = false;
             function finish(value){
                if (settled) return; settled = true;
-               value = (value || "").trim();
-               const next = (value === "" || value === role.default) ? "" : value;
-               const current = role.source === "stem" ? role.stem : "";
+               value = bare(value);
+               const next = (value === "" || value === p.rule) ? "" : value;
+               const current = p.source === "override" ? p.form : "";
                if (next === current){ renderParadigm(container); return; }
-               setStemOverride(S.entry, role.role, next);
+               setOverride(S.entry, p.slot, next);
                emitChange();
                renderParadigm(container);
             }
@@ -559,11 +541,11 @@
             });
             input.addEventListener("blur", () => finish(input.value));
          }
-         const value = el("span", {class:"pfx-cellval pfx-stemval", text: role.stem || "—"});
-         value.title = "rule: " + (role.default || "—") + " — click to correct";
+         const value = el("span", {class:"pfx-cellval pfx-pval", text: shown(p.form) || "—"});
+         value.title = "rule: " + (p.rule || "—") + " — click to correct";
          value.addEventListener("click", edit);
          slot.appendChild(value);
-         slot.appendChild(stemBadge(role.source));
+         slot.appendChild(sourceBadge(p));
       });
       return box;
    }
@@ -581,7 +563,6 @@
          pos: posInfo.base,
          gender: posInfo.gender,
          paradigm: entryParadigm(S.entry),
-         stems: stemOverrides(S.entry),
          overrides: overridesMap(S.entry),
       };
       const res = await fetchForms(req);
@@ -608,16 +589,19 @@
          }
          container.appendChild(line);
       }
-      // Stufe-1-Stammboxen kommen aus den Generator-Rollen (Regel-Default je
-      // Rolle) — auch ohne vorhandenen Override, damit man einen anlegen kann.
-      const stems = renderStems(res, container);
-      if (stems){
-         container.appendChild(el("div", {class:"pfx-stemhead",
-            text:"Stems (stage 1 — manual correction)"}));
-         container.appendChild(stems);
+      const retired = retiredStems(S.entry);
+      if (retired) container.appendChild(el("div", {class:"pfx-note pfx-warn",
+         text: "Retired stemOverrides (ignored by the generator): " + retired
+            + " — enter them as principal forms below, then delete the node in the code tab."}));
+      // Principal-form boxes, also without a listed form, so one can be entered.
+      const principal = renderPrincipal(res, container);
+      if (principal){
+         container.appendChild(el("div", {class:"pfx-phead",
+            text:"Principal forms (correct one, its group follows)"}));
+         container.appendChild(principal);
       }
       if (!res.slots.length && !tables.length){
-         if (!stems) container.appendChild(el("div",{class:"pfx-note", text:res.note || "no inflection"}));
+         if (!principal) container.appendChild(el("div",{class:"pfx-note", text:res.note || "no inflection"}));
          return;
       }
       if (tables.length){
@@ -632,13 +616,7 @@
          container.appendChild(renderFlat(res, container));
       }
 
-      // Provenienzzeile: was der Generator aufgelöst hat (Verb 87 → 87a/87b).
-      const bits = [];
-      if (res.family) bits.push("family " + res.family);
-      if (res.resolved && res.resolved !== res.paradigm) {
-         bits.push("paradigm " + res.paradigm + " → " + res.resolved);
-      }
-      if (bits.length) container.appendChild(el("div",{class:"pfx-muted",text:bits.join(" · ")}));
+      if (res.family) container.appendChild(el("div",{class:"pfx-muted",text:"family " + res.family}));
       if (res.note && !unknown) container.appendChild(el("div",{class:"pfx-note",text:res.note}));
    }
 

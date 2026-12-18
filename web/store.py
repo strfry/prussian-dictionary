@@ -5,7 +5,7 @@ editierbare Quelle. Der Store hält alle Einträge (10k, winzig) im RAM und
 beantwortet Lookup/Suche/Autocomplete für den wirdeins-Adapter; Formen erzeugt
 er nicht (siehe ``wirdeins.entry_cells``).
 
-Morphologische Felder (``pos``, ``gender``, ``paradigm``, ``stemOverrides``,
+Morphologische Felder (``pos``, ``gender``, ``paradigm``,
 ``inflectedForm``/``tag``) liest **derselbe** NVH-Leser wie der Analyzer-Bake
 (``fst/gen/compress_forms.parse_nvh``) — es gibt genau eine Lesart dieser Felder.
 Für die Anzeige (Übersetzungen, ``legacy.desc``) wird der Eintrag zusätzlich als

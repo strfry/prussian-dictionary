@@ -36,10 +36,10 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 @pytest.fixture(scope="module", autouse=True)
-def atoms():
+def generator_ready():
     health = editor_api.health_payload()
     if not health["ok"]:
-        pytest.skip(f"{len(health['missing'])} atoms missing — `make atoms` in fst")
+        pytest.skip(f"generator unusable: {health['error']}")
 
 
 def split_entries(text: str) -> list[str]:
@@ -114,9 +114,9 @@ def test_store_reads_the_lexonomy_entries(live):
     assert (deiws.family, deiws.paradigm, deiws.gender) == ("noun", "36", "masc")
     assert deiws.desc == "[Deiws 37]"
     assert deiws.translations["en"] == ("God",)
-    kalb, = s.lookup("kalbītwei")
-    assert dict(kalb.morph.stems) == {"partPresAct": "kalbant", "pret": "kalbē"}
-    assert kalb.morph.attested["opt"] == ("kalbisei",)
+    patals, = s.lookup("Patals")
+    assert dict(patals.morph.attested) == {"sg.gen": ("Patallas",),
+                                           "pl.dat": ("Patallamans",)}
 
 
 def test_search_matches_headword_and_translation_diacritic_insensitive(live):
@@ -145,12 +145,12 @@ def test_more_matches_the_live_fragments(live, word, fixture):
     assert got == want
 
 
-def test_more_uses_the_analyzer_cells_including_overrides(live):
-    kalb, = live.current.lookup("kalbītwei")
-    cells = wirdeins.entry_cells(kalb)
-    assert cells["opt"] == ("kalbisei",)                     # Override ersetzt
-    assert cells["part.prs.act.msc.sg.nom"] == ("kalbants",)  # gelieferter Stamm
-    assert cells["prt.sg1"] == ("kalbēi",)
+def test_more_uses_the_analyzer_cells_including_principal_forms(live):
+    patals, = live.current.lookup("Patals")
+    cells = wirdeins.entry_cells(patals)
+    assert cells["sg.gen"] == ("Patallas",)                  # listed principal form
+    assert cells["sg.dat"] == ("Patallu",)                   # follows it
+    assert cells["pl.nom"] == ("Patallai",)                  # follows pl.dat
 
 
 REFLEXIVE = """\
@@ -160,7 +160,8 @@ entry: perwaidīntun si
   paradigm: 85
   sense:
     en: to appear
-  stemOverrides: pres=perwaidinn nonfin=perwaidīn partPresAct=perwaidinānt partPerfAct=perwaidinn partPerfPass=perwaidīnt
+  inflectedForm: perwaidinnuns
+    tag: part.prf.act.msc.sg.nom
 """
 
 

@@ -1,4 +1,4 @@
-"""Zur Engine (``fst``): listenloser Generator + Endungstabelle + Akzentregeln.
+"""Zur Engine (``fst``): Generator aus Kennformen + Paradigmentabelle.
 
 Die ``fst``-Quelle wird **nicht** kopiert — der Web-Teil konsumiert sie als
 Abhängigkeit. Reihenfolge der Auflösung:
@@ -6,7 +6,7 @@ Abhängigkeit. Reihenfolge der Auflösung:
 1. ``PRUSSIAN_FST_ROOT`` (Umgebungsvariable, absoluter Pfad), sonst
 2. das Geschwister-Repo ``../fst`` neben diesem Repo.
 
-``generator`` leitet seine Atom-/Build-Pfade selbst aus seiner Repo-Wurzel ab,
+``generator`` findet ``gen/paradigms.json`` selbst neben sich,
 deshalb genügt es, ``<fst>/gen`` auf den Importpfad zu legen und das Modul zu
 importieren.
 """
@@ -37,7 +37,7 @@ if str(FST_ROOT / "gen") not in sys.path:
     sys.path.insert(0, str(FST_ROOT / "gen"))
 
 import generator  # fst engine; re-exported below
-import compress_forms  # NVH reader + usable_stems (same as the analyzer bake)
+import compress_forms  # NVH reader (same as the analyzer bake)
 import build_analyzer  # entry_forms/classify_entry: the analyzer's own cell logic
 
 # pyhfst-Lookup ist nicht als threadsicher dokumentiert (vgl.
